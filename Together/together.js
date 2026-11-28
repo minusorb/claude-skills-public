@@ -44,7 +44,7 @@ function dollars(model, u) {
   }
   if (!p) return 0;
   const hour = (u.cache_creation || {}).ephemeral_1h_input_tokens || 0, five = Math.max(0, written - hour);
-  return ((u.speed === 'fast' ? 2 : 1) * (input * p[0] + (u.output_tokens || 0) * p[1] + five * p[2] + hour * p[3] + read * p[4])) / 1e6;
+  return ((u.speed === 'fast' ? 2 : 1) * (input * p[0] + (u.output_tokens || 0) * p[1] + five * p[2] + hour * p[3])) / 1e6;
 }
 
 const log = (s) => { try { fs.appendFileSync(LOG, `${new Date().toISOString()} ${s}\n`); } catch {} };
