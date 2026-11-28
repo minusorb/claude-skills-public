@@ -1,0 +1,7 @@
+{
+  "name": "minusorb",
+  "owner": { "name": "minusorb" },
+  "plugins": [
+    { "name": "minusclaude", "source": "./Minusclaude", "description": "Matrix look, /usage like Shower, effort kept at high" }
+  ]
+}

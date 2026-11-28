@@ -1,0 +1,304 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Typewriter edit</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body><canvas id="gl"></canvas>
+<script type="module">
+import * as F from '../../film3d.js';
+let READY; window.__ready = new Promise((r) => (READY = r));
+const { THREE } = F;
+const W = 1080, H = 1920, DUR = 24, FPS = 30;
+const film = F.film({ canvas: document.getElementById('gl'), width: W, height: H, duration: DUR, fps: FPS, fov: 38, background: '#120d0a' });
+const S = film.scene;
+
+/* ---------- script: what is typed, when ---------- */
+const LINES = [
+  { text: 'make it cinematic', at: 0.45, ret: 2.85 },
+  { text: 'add atmosphere', at: 4.35, ret: 6.95 },
+  { text: 'now make it toon', at: 11.15, ret: 13.05 },
+  { text: 'cut to the punchline', at: 17.35, ret: 19.0 },
+  { text: 'made with film3d', at: 19.85, ret: null },
+];
+const r = F.rng(42);
+const STRIKES = []; // {t, line, idx, ch}
+for (const [li, L] of LINES.entries()) {
+  let t = L.at;
+  for (let i = 0; i < L.text.length; i++) {
+    STRIKES.push({ t, line: li, idx: i, ch: L.text[i] });
+    t += 0.085 + r() * 0.055 + (L.text[i] === ' ' ? 0.05 : 0);
+  }
+  L.end = t;
+  if (L.ret) film.mark(L.ret, 'ret', 'carriage return ' + li);
+}
+for (const s of STRIKES) film.mark(s.t, s.ch === ' ' ? 'space' : 'key', s.ch);
+const CUTS = [3.1, 7.3, 11.0, 13.3, 16.3, 19.4];
+const WHIPS = [3.1, 13.3, 16.3, 19.4];
+for (const c of CUTS) film.mark(c, 'cut', 'shot');
+for (const w of WHIPS) film.mark(w, 'whip', 'style change');
+const styleAt = (t) => (t < 3.1 ? 'raw' : t < 13.3 ? 'cinematic' : t < 16.3 ? 'toon' : 'cinematic');
+
+// typing state at t: how many chars on each line, the live line, the carriage position
+function typingAt(t) {
+  const counts = LINES.map(() => 0); let live = 0, last = -1;
+  for (const s of STRIKES) if (s.t <= t) { counts[s.line] = s.idx + 1; live = s.line; last = s.t; }
+  // after a return the live line is the next one, carriage back home
+  let lineIdx = live, col = counts[live];
+  const L = LINES[live];
+  let retK = 0;
+  if (L.ret && t >= L.ret) { retK = F.ease.out(F.clamp((t - L.ret) / 0.38)); lineIdx = live + retK; col = counts[live] * (1 - retK); }
+  return { counts, lineIdx, col, sinceStrike: t - last };
+}
+
+/* ---------- materials and textures ---------- */
+const wood = F.woodTex(7, '#5b331b', '#2a140a');
+wood.wrapS = wood.wrapT = THREE.RepeatWrapping; wood.repeat.set(1.6, 1);
+const plaster = F.plasterTex(5, '#9e8a74'); plaster.wrapS = plaster.wrapT = THREE.RepeatWrapping; plaster.repeat.set(3, 2);
+
+// desk + wall
+const desk = film.mesh(new THREE.BoxGeometry(16, 0.3, 8), { color: '#8a5634', map: wood, rough: 0.5, clearcoat: 0.2, clearcoatRough: 0.5, toon: '#c97d45', outline: false });
+desk.position.set(0, -0.15, 0.5); S.add(desk);
+const wall = film.mesh(new THREE.PlaneGeometry(30, 16), { color: '#d9c6ae', map: plaster, rough: 0.95, toon: '#f2d6a8', outline: false, castShadow: false });
+wall.position.set(0, 7, -3.6); S.add(wall);
+
+/* ---------- the typewriter ---------- */
+const TW = new THREE.Group(); S.add(TW);
+const enamel = { color: '#6a1622', rough: 0.28, clearcoat: 1, clearcoatRough: 0.12, toon: '#c8323f' };
+const chrome = { color: '#d8d4cc', rough: 0.18, metal: 1, toon: '#e8e4dc' };
+const black = { color: '#141110', rough: 0.35, clearcoat: 0.6, toon: '#2a2324' };
+const body = film.mesh(new F.RoundedBoxGeometry(3.4, 0.8, 2.3, 4, 0.22), enamel); body.position.set(0, 0.45, -0.25); TW.add(body);
+const bed = film.mesh(new F.RoundedBoxGeometry(3.3, 0.35, 1.5, 4, 0.14), enamel); bed.position.set(0, 0.32, 1.05); bed.rotation.x = 0.22; TW.add(bed);
+for (const sx of [-1, 1]) { const foot = film.mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.1, 16), black); foot.position.set(sx * 1.45, 0.05, 0.9); TW.add(foot); const f2 = foot.clone(); f2.position.z = -1.2; TW.add(f2); }
+// chrome trim strip
+const trim = film.mesh(new THREE.BoxGeometry(3.42, 0.05, 0.05), chrome); trim.position.set(0, 0.62, 0.98); TW.add(trim);
+// typebar basket: a fan of thin bars in a dark well
+const well = film.mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.04, 40, 1, false, Math.PI / 2, Math.PI), { ...black, toon: '#3a1418' }); well.position.set(0, 0.85, 0.22); TW.add(well);
+const BARS = new THREE.Group(); BARS.position.set(0, 0.88, 0.2); TW.add(BARS);
+for (let i = 0; i < 28; i++) {
+  const a = Math.PI * (0.08 + 0.84 * (i / 27));
+  const b = film.mesh(new THREE.BoxGeometry(0.025, 0.012, 0.6), chrome); b.position.set(Math.cos(a) * 0.38, 0, Math.sin(a) * 0.38 * 0.5);
+  b.rotation.y = Math.PI / 2 - a; BARS.add(b);
+}
+const strikeBar = film.mesh(new THREE.BoxGeometry(0.03, 0.03, 0.75), chrome);
+const strikePivot = new THREE.Group(); strikePivot.position.set(0, 0.9, 0.55); strikePivot.add(strikeBar); strikeBar.position.z = -0.37; TW.add(strikePivot);
+// keys
+const KEYROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm,.'];
+const KEYS = {};
+const capTex = (ch) => F.canvasTex(128, 128, (g) => {
+  g.fillStyle = '#16120f'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#efe6d6'; g.font = 'bold 62px "Courier New", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch.toUpperCase(), 64, 68);
+});
+const capToon = (ch) => F.canvasTex(128, 128, (g) => {
+  g.fillStyle = '#2a2324'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#fff7e8'; g.font = 'bold 62px "Courier New", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch.toUpperCase(), 64, 68);
+});
+KEYROWS.forEach((row, ri) => {
+  row.split('').forEach((ch, ci) => {
+    const g = new THREE.Group();
+    const x = (ci - (row.length - 1) / 2) * 0.29 + ri * 0.06, z = 0.62 + ri * 0.27, y = 0.62 - ri * 0.06;
+    g.position.set(x, y, z);
+    const stem = film.mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 8), chrome); stem.position.y = -0.11; g.add(stem);
+    const ring = film.mesh(new THREE.CylinderGeometry(0.118, 0.118, 0.05, 28), chrome); g.add(ring);
+    const t = capTex(ch), tt = capToon(ch);
+    const capSide = film.mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 28, 1, true), black); capSide.position.y = 0.01; g.add(capSide);
+    const top = film.mesh(new THREE.CircleGeometry(0.098, 28), { color: '#ffffff', map: t, toonMap: tt, toon: '#ffffff', rough: 0.4, clearcoat: 0.3, outline: false });
+    top.rotation.x = -Math.PI / 2; top.position.y = 0.037; g.add(top);
+    g.rotation.x = 0.22;
+    TW.add(g); KEYS[ch] = { g, y0: y };
+  });
+});
+const space = film.mesh(new F.RoundedBoxGeometry(1.9, 0.07, 0.14, 2, 0.03), black); space.position.set(0.15, 0.4, 1.78); space.rotation.x = 0.22; TW.add(space);
+KEYS[' '] = { g: space, y0: 0.4 };
+// carriage: roller, knobs, paper rest, ribbon spools
+const CAR = new THREE.Group(); CAR.position.set(0, 1.08, -0.55); TW.add(CAR);
+const roller = film.mesh(new THREE.CylinderGeometry(0.24, 0.24, 3.5, 36), black); roller.rotation.z = Math.PI / 2; CAR.add(roller);
+for (const sx of [-1, 1]) {
+  const k = film.mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.18, 24), black); k.rotation.z = Math.PI / 2; k.position.x = sx * 1.88; CAR.add(k);
+  const c = film.mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.15, 16), chrome); c.rotation.z = Math.PI / 2; c.position.x = sx * 1.78; CAR.add(c);
+}
+const rail = film.mesh(new THREE.BoxGeometry(3.6, 0.06, 0.12), chrome); rail.position.set(0, 0.1, 0.28); CAR.add(rail);
+const lever = film.mesh(new THREE.BoxGeometry(0.06, 0.06, 0.7), chrome); lever.position.set(-1.95, 0.25, 0.25); lever.rotation.x = -0.5; CAR.add(lever);
+for (const sx of [-1, 1]) {
+  const sp = film.mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.1, 30), black); sp.position.set(sx * 1.05, 0.88, 0.25); TW.add(sp);
+  const hub = film.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.13, 12), chrome); hub.position.set(sx * 1.05, 0.89, 0.25); TW.add(hub);
+}
+// paper with typed text (canvas redrawn when the text changes)
+const PW = 2.2, PH = 3.4, PX = 512 / 1.6; // px per unit
+const paperCanvas = document.createElement('canvas'); paperCanvas.width = Math.round(PW * PX); paperCanvas.height = Math.round(PH * PX);
+const paperTex = new THREE.CanvasTexture(paperCanvas); paperTex.colorSpace = THREE.SRGBColorSpace; paperTex.anisotropy = 8;
+const CW = 0.085, LH = 0.2, MARGIN_X = 0.28, TOP_Y = 0.5; // units: char width, line height, left margin, first line from top
+const ink = F.rng(11), INK = Array.from({ length: 200 }, () => [ink() - 0.5, ink() - 0.5, 0.75 + ink() * 0.25]);
+let paperKey = '';
+function drawPaper(counts) {
+  const key = counts.join(','); if (key === paperKey) return; paperKey = key;
+  const g = paperCanvas.getContext('2d'), w = paperCanvas.width, h = paperCanvas.height;
+  g.fillStyle = '#f3ede0'; g.fillRect(0, 0, w, h);
+  const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(120,90,50,0.08)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(120,90,50,0.08)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.font = `bold ${Math.round(CW * PX / 0.6)}px "Courier New", monospace`; g.textBaseline = 'alphabetic';
+  let n = 0;
+  LINES.forEach((L, li) => {
+    for (let i = 0; i < counts[li]; i++) {
+      const j = INK[n++ % INK.length];
+      g.fillStyle = `rgba(28,22,20,${j[2]})`;
+      g.fillText(L.text[i], (MARGIN_X + i * CW) * PX + j[0] * 2, (TOP_Y + li * LH) * PX + j[1] * 2.5);
+    }
+  });
+  paperTex.needsUpdate = true;
+}
+const paperGeo = new THREE.PlaneGeometry(PW, PH, 1, 24);
+{ // curl the bottom around the roller
+  const p = paperGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); const k = F.clamp((-y - 0.9) / 0.8); p.setZ(i, -Math.sin(k * 1.2) * 0.28); p.setY(i, y + (1 - Math.cos(k * 1.2)) * 0.1); }
+  paperGeo.computeVertexNormals();
+}
+const paper = film.mesh(paperGeo, { color: '#e2dacb', map: paperTex, toonMap: paperTex, rawMap: paperTex, toon: '#f4ecdc', toonFlat: true, rough: 0.9, side: THREE.DoubleSide, outline: false });
+const PAPER = new THREE.Group(); PAPER.rotation.x = -0.16; CAR.add(PAPER); PAPER.add(paper);
+// typing point: paper-local y of line k must sit at the roller top
+const typeLocalY = (k) => PH / 2 - TOP_Y - k * LH;
+const TYPE_Y = 0.34; // above the roller centre, in carriage space
+
+/* ---------- desk props ---------- */
+// mug
+const mugPts = []; for (let i = 0; i <= 12; i++) { const k = i / 12; mugPts.push(new THREE.Vector2(0.42 + 0.03 * Math.sin(k * Math.PI), k * 0.95)); }
+mugPts.push(new THREE.Vector2(0.37, 0.95), new THREE.Vector2(0.37, 0.1));
+const mug = film.mesh(new THREE.LatheGeometry(mugPts, 48), { color: '#2b4f86', rough: 0.25, clearcoat: 1, toon: '#3d74d1' });
+mug.position.set(-2.6, 0, 1.5); S.add(mug);
+const handle = film.mesh(new THREE.TorusGeometry(0.22, 0.06, 12, 32, Math.PI * 1.2), { color: '#2b4f86', rough: 0.25, clearcoat: 1, toon: '#3d74d1' });
+handle.position.set(-2.15, 0.5, 1.5); handle.rotation.z = -Math.PI * 0.6; S.add(handle);
+const coffee = film.mesh(new THREE.CircleGeometry(0.37, 40), { color: '#2a160b', rough: 0.15, toon: '#5a3418', outline: false }); coffee.rotation.x = -Math.PI / 2; coffee.position.set(-2.6, 0.86, 1.5); S.add(coffee);
+// plant
+const potPts = [new THREE.Vector2(0.001, 0), new THREE.Vector2(0.45, 0), new THREE.Vector2(0.6, 0.85), new THREE.Vector2(0.66, 0.9), new THREE.Vector2(0.66, 1.0), new THREE.Vector2(0.55, 1.0), new THREE.Vector2(0.52, 0.9)];
+const pot = film.mesh(new THREE.LatheGeometry(potPts, 40), { color: '#e9e2d4', rough: 0.7, toon: '#fff4e0' }); pot.position.set(-3.7, 0, -1.6); S.add(pot);
+const soil = film.mesh(new THREE.CircleGeometry(0.52, 30), { color: '#2a1d14', rough: 1, toon: '#4a3220', outline: false }); soil.rotation.x = -Math.PI / 2; soil.position.set(-3.7, 0.92, -1.6); S.add(soil);
+const leafShape = new THREE.Shape(); leafShape.moveTo(0, 0); leafShape.bezierCurveTo(0.22, 0.4, 0.2, 1.0, 0, 1.4); leafShape.bezierCurveTo(-0.2, 1.0, -0.22, 0.4, 0, 0);
+const pr = F.rng(5);
+for (let i = 0; i < 15; i++) {
+  const geo = new THREE.ShapeGeometry(leafShape, 10);
+  const p = geo.attributes.position; for (let j = 0; j < p.count; j++) { const y = p.getY(j); p.setZ(j, y * y * 0.28 + Math.abs(p.getX(j)) * 0.25); }
+  geo.computeVertexNormals();
+  const leaf = film.mesh(geo, { color: i % 3 ? '#2f5d2a' : '#3f7a33', rough: 0.55, side: THREE.DoubleSide, toon: i % 3 ? '#3f9a3a' : '#5cc24a', outline: false });
+  const a = (i / 15) * Math.PI * 2 + pr() * 0.4, s = 0.7 + pr() * 0.6;
+  leaf.position.set(-3.7, 0.9, -1.6); leaf.scale.setScalar(s); leaf.rotation.set(-0.35 - pr() * 0.6, a, 0, 'YXZ'); S.add(leaf);
+}
+// laptop, its screen mirrors the prompt
+const lap = new THREE.Group(); lap.position.set(3.9, 0, -1.1); lap.rotation.y = -0.55; S.add(lap);
+const alu = { color: '#9a9ca2', rough: 0.32, metal: 0.9, toon: '#c9ccd4' };
+const lbase = film.mesh(new F.RoundedBoxGeometry(3.0, 0.1, 2.0, 2, 0.04), alu); lbase.position.y = 0.05; lap.add(lbase);
+const lid = new THREE.Group(); lid.position.set(0, 0.1, -1.0); lid.rotation.x = -0.28; lap.add(lid);
+const lback = film.mesh(new F.RoundedBoxGeometry(3.0, 2.0, 0.07, 2, 0.04), alu); lback.position.set(0, 1.0, 0); lid.add(lback);
+const scrCanvas = document.createElement('canvas'); scrCanvas.width = 1024; scrCanvas.height = 640;
+const scrTex = new THREE.CanvasTexture(scrCanvas); scrTex.colorSpace = THREE.SRGBColorSpace;
+let scrKey = '';
+function drawScreen(counts, t) {
+  const blink = Math.floor(t * 2) % 2; const key = counts.join(',') + blink; if (key === scrKey) return; scrKey = key;
+  const g = scrCanvas.getContext('2d');
+  g.fillStyle = '#16181d'; g.fillRect(0, 0, 1024, 640);
+  g.fillStyle = '#262a31'; g.fillRect(0, 0, 1024, 44);
+  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(28 + i * 26, 22, 8, 0, 7); g.fill(); });
+  g.font = '28px "Courier New", monospace'; g.fillStyle = '#7d8590'; g.fillText('~/film  scene.js', 120, 31);
+  g.font = 'bold 34px "Courier New", monospace';
+  let y = 110;
+  LINES.forEach((L, li) => {
+    if (!counts[li]) return;
+    g.fillStyle = '#e0a16b'; g.fillText('>', 40, y); g.fillStyle = '#e6e1d6'; g.fillText(L.text.slice(0, counts[li]), 76, y);
+    y += 50;
+    if (counts[li] === L.text.length && li < 4) { g.fillStyle = '#6fb37a'; g.font = '28px "Courier New", monospace'; g.fillText(['  lights, lens, grade: done', '  dust, steam, haze: done', '  ink lines, flat shade: done', '  peak reached'][li], 40, y); g.font = 'bold 34px "Courier New", monospace'; y += 56; }
+  });
+  if (blink) { g.fillStyle = '#e6e1d6'; g.fillRect(76, y - 30, 18, 34); }
+  scrTex.needsUpdate = true;
+}
+const screen = film.mesh(new THREE.PlaneGeometry(2.8, 1.75), { color: '#000000', emissive: '#ffffff', emissiveMap: scrTex, emissiveIntensity: 1.0, map: scrTex, rawMap: scrTex, toonMap: scrTex, toon: '#ffffff', toonFlat: true, rough: 0.2, outline: false });
+screen.position.set(0, 1.0, 0.04); lid.add(screen);
+// a closed notebook and a pencil to fill the left front
+const book = film.mesh(new F.RoundedBoxGeometry(1.6, 0.12, 2.1, 2, 0.03), { color: '#2d3a2e', rough: 0.8, toon: '#3f6b48' }); book.position.set(2.5, 0.06, 1.7); book.rotation.y = 0.35; S.add(book);
+const pencil = film.mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), { color: '#d9a426', rough: 0.5, toon: '#ffc933' }); pencil.rotation.z = Math.PI / 2; pencil.rotation.y = 0.5; pencil.position.set(2.4, 0.16, 1.6); S.add(pencil);
+
+/* ---------- lights per style ---------- */
+const hemiRaw = film.light(new THREE.HemisphereLight('#ffffff', '#8a8a8a', 1.6), { raw: 1 });
+const dirRaw = film.light(new THREE.DirectionalLight('#ffffff', 1.4), { raw: 1 }); dirRaw.position.set(3, 8, 6);
+const sun = film.light(new THREE.SpotLight('#ffc27a', 4.2, 0, 0.42, 0.35, 0), { cinematic: 1, noir: 1.2, clay: 0.8 });
+sun.position.set(-7.5, 7.2, 5.5); sun.target.position.set(0.4, 0.6, -1.2);
+sun.map = F.blindsTex(10, 0.5); sun.userData.shadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.radius = 3; sun.shadow.camera.near = 2; sun.shadow.camera.far = 30;
+const fill = film.light(new THREE.HemisphereLight('#7a6a5c', '#2a1a10', 0.6), { cinematic: 1, clay: 2.2, noir: 0.4 });
+const rim = film.light(new THREE.DirectionalLight('#8fb4ff', 0.6), { cinematic: 1, clay: 0.5 }); rim.position.set(5, 4, -6);
+const glow = film.light(new THREE.PointLight('#9ec4ff', 1.2, 6, 1.5), { cinematic: 1 }); glow.position.set(3.4, 1.4, -0.4);
+const warm = film.light(new THREE.PointLight('#ff9d4d', 1.3, 10, 1.1), { cinematic: 1 }); warm.position.set(-1.8, 2.6, 3.4);
+const toonSun = film.light(new THREE.DirectionalLight('#fff3dc', 2.2), { toon: 1 }); toonSun.position.set(-6, 9, 6); toonSun.userData.shadow = true; toonSun.shadow.mapSize.set(2048, 2048); toonSun.shadow.camera.left = -8; toonSun.shadow.camera.right = 8; toonSun.shadow.camera.top = 8; toonSun.shadow.camera.bottom = -8; toonSun.shadow.bias = -0.0006;
+const toonAmb = film.light(new THREE.HemisphereLight('#f2f4ff', '#ffe6d2', 1.1), { toon: 1 });
+
+/* ---------- atmosphere ---------- */
+const dust = F.dust(film, { count: 1600, box: [[-5, 0.2, -3], [4, 5.5, 5]], size: 0.07, lightDir: [0.55, -0.5, -0.48], slats: 10 });
+const steam = F.steam(film, { at: [-2.6, 0.9, 1.5], h: 2.2, w: 0.85 });
+const shaftA = F.shaft(film, { from: [-7.5, 7.2, 5.5], to: [0.4, 0.6, -1.2], width: 5.5, slats: 10, strength: 0.2 });
+
+/* ---------- shots ---------- */
+const SHOTS = [
+  { at: 0, cam: [[0, [2.4, 2.7, 6.3], [0, 1.25, 0]], [3.1, [2.0, 2.55, 5.8], [0, 1.25, 0]]], focusAt: [0, 1.3, -0.5] },
+  { at: 3.1, cam: [[3.1, [-2.6, 0.95, 2.9], [0.4, 1.0, -0.3]], [7.3, [-1.5, 0.9, 2.55], [0.5, 1.05, -0.3]]], focusAt: [-0.3, 0.75, 1.0], ap: 0.006 },
+  { at: 7.3, cam: [[7.3, [-4.4, 2.3, 5.4], [-1.0, 1.05, -0.3]], [11.0, [-3.9, 2.1, 4.7], [-0.9, 1.05, -0.3]]], focusAt: [-1.2, 1.0, 0.2], ap: 0.0045 },
+  { at: 11.0, cam: [[11.0, [0.9, 1.72, 2.2], [-0.45, 1.5, -0.6]], [13.3, [0.6, 1.66, 1.95], [-0.45, 1.5, -0.6]]], focusAt: [-0.3, 1.45, -0.62], ap: 0.007 },
+  { at: 13.3, orbit: { r: 7.0, y: 3.1, a0: 0.75, a1: 0.25, look: [0, 1.05, 0] } },
+  { at: 16.3, cam: [[16.3, [1.7, 0.95, 3.3], [0, 1.4, -0.3]], [17.7, [1.5, 1.25, 3.4], [0, 1.4, -0.3], 'inOut'], [18.85, [0.5, 7.4, 2.4], [-0.4, 0.9, -0.5], 'inOut'], [19.4, [0.45, 7.7, 2.3], [-0.4, 0.9, -0.5], 'linear']], focusAt: [-0.3, 1.4, -0.6], ap: 0.004 },
+  { at: 19.4, follow: true, cam: [[19.4, [0, 2.2, 4.9], [0, 1.72, -0.6]], [24, [0, 2.0, 4.0], [0, 1.72, -0.6]]], focusAt: [0, 1.65, -0.62], ap: 0.0035 },
+];
+
+film.frame((t, f) => {
+  f.style = styleAt(t);
+  const ty = typingAt(t);
+  drawPaper(ty.counts); drawScreen(ty.counts, t);
+
+  // carriage slides left as letters land; returns home on a carriage return
+  const col = ty.col;
+  CAR.position.x = -((-PW / 2 + MARGIN_X) + col * CW) - CW * 0.5;
+  // paper rises one line per return
+  PAPER.position.y = TYPE_Y - typeLocalY(ty.lineIdx) + 0.02;
+  // keys: the struck key dips for 90 ms
+  for (const k of Object.values(KEYS)) k.g.position.y = k.y0;
+  strikePivot.rotation.x = 0;
+  for (const s of STRIKES) {
+    const d = t - s.t; if (d < 0 || d > 0.11) continue;
+    const TRK = { 'ğ': 'g', 'ö': 'o', 'ü': 'u', 'ş': 's', 'ı': 'i', 'ç': 'c', "'": ',' };
+    const lc = s.ch.toLowerCase(), k = KEYS[TRK[lc] || lc] || KEYS[' '];
+    const dip = Math.sin(F.clamp(d / 0.11) * Math.PI);
+    if (k) k.g.position.y = k.y0 - 0.06 * dip;
+    if (s.ch !== ' ') strikePivot.rotation.x = -1.05 * dip;
+  }
+  // camera
+  const sh = F.shotAt(SHOTS, t);
+  let pos, look;
+  if (sh.orbit) {
+    const o = sh.orbit, k = F.ease.inOut(F.clamp((t - sh.at) / 3.0)), a = F.lerp(o.a0, o.a1, k);
+    pos = [Math.sin(a) * o.r, o.y - k * 0.4, Math.cos(a) * o.r]; look = o.look;
+  } else {
+    pos = F.kf(sh.cam.map(([tt, p, , e]) => [tt, p, e]), t, 'inOut'); look = F.kf(sh.cam.map(([tt, , l, e]) => [tt, l, e]), t, 'inOut');
+  }
+  if (sh.follow) { // keep the typed block centred: follow the carriage, smoothed over 0.3 s
+    let cx = 0; for (let k = 0; k < 6; k++) { const c = typingAt(Math.max(0, t - k * 0.06)).col; cx += -((-PW / 2 + MARGIN_X) + c * CW) - CW * 0.5; } cx /= 6;
+    const mid = cx + (-PW / 2 + MARGIN_X) + 8 * CW; pos = [pos[0] + mid, pos[1], pos[2]]; look = [look[0] + mid, look[1], look[2]]; sh.focusAt[0] = mid;
+  }
+  const s = F.shake(t, f.style === 'raw' ? 0 : 0.035, 0.6, 3);
+  pos = pos.map((v, i) => v + s[i]);
+  // whip pans: a fast yaw around each style change, the cut lands in the middle of the smear
+  let yaw = 0;
+  for (const w of WHIPS) { const d = t - w; if (Math.abs(d) < 0.2) yaw = Math.sign(d || 1) * (1 - F.ease.out(Math.abs(d) / 0.2)) * 0.55 * (d < 0 ? -1 : 1) * -1; }
+  f.cam(pos, look);
+  camera_yaw(f.camera, yaw);
+  // lens
+  f.post.focus = f.camera.position.distanceTo(new THREE.Vector3(...(sh.focusAt || look)));
+  f.post.aperture = sh.ap || 0.004; f.post.maxblur = 0.014;
+  // atmosphere: off in the blockout, rises after "add atmosphere" is sent
+  const atmo = f.style === 'raw' ? 0 : F.smooth(7.15, 8.4, t) * (f.style === 'toon' ? 0.55 : 1);
+  dust.set(t, atmo); steam.set(t, f.style === 'raw' ? 0 : F.smooth(7.4, 8.6, t)); shaftA.set(t, atmo * (f.style === 'toon' ? 0 : 1));
+  if (!S.fog) S.fog = new THREE.FogExp2('#3a2618', 0); S.fog.density = f.style === 'cinematic' ? 0.035 * atmo : 0;
+  f.post.bloom = f.style === 'cinematic' ? 0.28 + 0.12 * atmo : null;
+  sun.userData.flicker = 1 + 0.04 * (F.fbm(t * 1.3) - 0.5);
+  // flash on style changes, fade out at the end
+  for (const w of WHIPS) f.post.flash = Math.max(f.post.flash, 0.55 * Math.max(0, 1 - Math.abs(t - w) / 0.07));
+  f.post.fade = F.smooth(23.2, 23.95, t);
+  f.post.outline = 0.0055;
+});
+function camera_yaw(cam, yaw) { if (yaw) cam.rotateY(yaw); }
+
+await film.ready();
+window.__seek(0);
+READY();
+</script>
+</body></html>

@@ -1,0 +1,27 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const home = os.homedir();
+const dir = path.join(home, '.claude', 'together');
+fs.mkdirSync(dir, { recursive: true });
+const invite = (process.argv[2] || '').trim();
+if (invite) fs.writeFileSync(path.join(dir, 'invite'), invite);
+else if (!fs.existsSync(path.join(dir, 'device'))) console.log('no invite code given: ask the board owner for one and run  node install.js <code> [nickname]');
+const nickname = process.argv.slice(3).join(' ').trim();
+if (nickname) fs.writeFileSync(path.join(dir, 'nick'), nickname.slice(0, 30));
+fs.copyFileSync(path.join(__dirname, 'together.js'), path.join(dir, 'together.js'));
+fs.copyFileSync(path.join(__dirname, 'key'), path.join(dir, 'key'));
+const skill = path.join(home, '.claude', 'skills', 'together');
+fs.mkdirSync(skill, { recursive: true });
+fs.copyFileSync(path.join(__dirname, 'SKILL.md'), path.join(skill, 'SKILL.md'));
+const file = path.join(home, '.claude', 'settings.json');
+let s = {};
+try { s = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+const cmd = 'node "' + path.join(dir, 'together.js').split(path.sep).join('/') + '" hook';
+s.hooks = s.hooks || {};
+s.hooks.Stop = s.hooks.Stop || [];
+if (!JSON.stringify(s.hooks.Stop).includes('together.js')) s.hooks.Stop.push({ hooks: [{ type: 'command', command: cmd }] });
+fs.writeFileSync(file, JSON.stringify(s, null, 2));
+const { spawnSync } = require('child_process');
+spawnSync(process.execPath, [path.join(dir, 'together.js'), 'push'], { stdio: 'ignore' });
+console.log('together installed, stats go to the board silently; link: node ~/.claude/together/together.js link');

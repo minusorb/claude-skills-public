@@ -1,0 +1,1 @@
+{ "name": "minusclaude", "version": "0.1.4", "author": { "name": "minusorb" }, "description": "Matrix look (black, near-white text, green accents), /usage like Shower, effort kept at high", "types": "./types/index.d.ts" }

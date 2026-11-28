@@ -1,0 +1,7 @@
+## Reference links
+
+A URL in the request is real material: open it before designing. Capture it with copyweb (`python "C:/Users/ladr0k/.claude/skills/copyweb/copyweb.py" <url> --out ref-<site>`), read `original.png`, `snapshot.html` and `interactions.md`, and look at it at 390 and 1440 wide.
+
+- "Make this site better" / "redesign this": the site is the brief. List everything it says and links to (all copy, sections, products, prices, contact, social links), its brand (logo, name, colours worth keeping) and its images; then list what is weak (hierarchy, type, spacing, mobile, speed, states, broken or missing parts). Build a new site that keeps every piece of content, link and brand mark and fixes every weak point, running the whole process below. Reuse the captured images, logo and sound files. Keep its energy: everything in `interactions.md` (sounds, hover and press effects, transitions, gate or intro, parallax, keyframe loops) comes back at least as rich, restyled to the new look. A redesign is never quieter or stiller than the original; restraint applies to decoration, not to how the site answers the visitor. Hand it over with before/after screenshots at the same widths, side by side.
+- "Like this site" / "in this style": treat it as a named style. Write the five or six traits that make it, apply them to the user's own subject; never its logo, text or pictures.
+- A site that is not the user's own: its text, images and brand are not theirs to publish. Say so once.

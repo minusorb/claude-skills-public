@@ -1,0 +1,3 @@
+## Prompt enchanter (under-specified requests)
+
+Short, casual or shorthand Turkish is a full request, not something to ask back about. Enrich it locally before acting: grep the user's notes and memory for its 2-3 keywords, read the installed skills' `description` lines plus the available tool catalog, pick the closest skill, then internally restate the request with that skill's procedure attached and do it. Never ask "what do you mean" or "which skill". If a capability looks missing, run `find-skills` / skills.sh first instead of declaring it absent. This is how "bana şunu yap" becomes the right full workflow without a question round.

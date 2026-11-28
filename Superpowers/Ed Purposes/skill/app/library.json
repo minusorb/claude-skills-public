@@ -1,0 +1,116 @@
+{
+  "games": [
+    {
+      "id": "buckshot-roulette",
+      "name": "Buckshot Roulette",
+      "engine": "Godot 4",
+      "steamAppId": "2835570",
+      "exe": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Buckshot Roulette\\Buckshot Roulette_windows\\Buckshot Roulette.exe",
+      "cheats": [
+        {
+          "key": "god",
+          "group": "You",
+          "type": "toggle",
+          "label": "Infinite health",
+          "hint": "Your charges never drop; turning it on refills them"
+        },
+        {
+          "key": "mult",
+          "group": "You",
+          "type": "slider",
+          "label": "Damage multiplier",
+          "hint": "Every live shell deals this many times its damage (sawn-off included)",
+          "min": 1,
+          "max": 10,
+          "step": 1,
+          "default": 1,
+          "unit": "x",
+          "presets": [
+            1,
+            2,
+            3,
+            5,
+            10
+          ]
+        },
+        {
+          "key": "weak",
+          "group": "Dealer",
+          "type": "toggle",
+          "label": "Dealer on 1 charge",
+          "hint": "The dealer is kept at a single charge"
+        },
+        {
+          "key": "noheal",
+          "group": "Dealer",
+          "type": "toggle",
+          "label": "Dealer can't heal",
+          "hint": "Cigarettes and pills do nothing for him"
+        },
+        {
+          "key": "skip",
+          "group": "Dealer",
+          "type": "toggle",
+          "label": "Dealer skips turns",
+          "hint": "He stays cuffed and never gets the gun"
+        },
+        {
+          "key": "selfshot",
+          "group": "Dealer",
+          "type": "toggle",
+          "label": "Dealer shoots himself",
+          "hint": "Whenever he has the gun he turns it on himself"
+        },
+        {
+          "key": "shells",
+          "group": "Shells",
+          "type": "choice",
+          "label": "Shell load",
+          "hint": "Rewrites every shell in the gun, new loads too",
+          "options": [
+            [
+              "Normal",
+              0
+            ],
+            [
+              "All live",
+              1
+            ],
+            [
+              "All blank",
+              2
+            ]
+          ]
+        },
+        {
+          "key": "xray",
+          "group": "Shells",
+          "type": "toggle",
+          "local": true,
+          "label": "Shell X-ray",
+          "hint": "Shows the shells left in the gun, next one first"
+        },
+        {
+          "key": "speed",
+          "group": "Game",
+          "type": "slider",
+          "label": "Game speed",
+          "hint": "Any value from 0.25x to 10x",
+          "min": 0.25,
+          "max": 10,
+          "default": 1,
+          "step": 0.05,
+          "unit": "x",
+          "presets": [
+            0.5,
+            1,
+            1.5,
+            2,
+            3,
+            5
+          ]
+        }
+      ]
+    }
+  ]
+}

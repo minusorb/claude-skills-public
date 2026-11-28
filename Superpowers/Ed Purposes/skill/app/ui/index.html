@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ed</title>
+<style>
+:root{
+  --bg:#0e0e12; --side:#121217; --panel:#17171d; --panel2:#1d1d25; --line:#26262f;
+  --text:#ecebf2; --dim:#9b99a8; --faint:#6a6876;
+  --accent:#e8503a; --accent2:#ff7a5c; --ok:#4fd18b; --warn:#f2b84b;
+  --r:14px;
+  font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);overflow:hidden;user-select:none}
+body{display:grid;grid-template-columns:300px 1fr}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+
+aside{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.brand{display:flex;align-items:center;gap:10px;padding:22px 22px 18px}
+.brand .mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),#a8263d);display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:-.5px}
+.brand b{font-size:17px;letter-spacing:.2px}
+.brand span{margin-left:auto;font-size:11px;color:var(--faint);border:1px solid var(--line);border-radius:6px;padding:3px 7px}
+.search{margin:0 16px 14px;position:relative}
+.search input{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px 10px 36px;color:var(--text);font:inherit;font-size:14px;outline:none;transition:border-color .15s}
+.search input:focus{border-color:#3a3a47}
+.search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);opacity:.5}
+.label{font-size:11px;letter-spacing:1.4px;color:var(--faint);padding:6px 22px 8px;text-transform:uppercase}
+.list{overflow:auto;padding:0 10px 16px;flex:1}
+.game{display:flex;align-items:center;gap:12px;padding:8px;border-radius:12px;cursor:pointer;transition:background .15s}
+.game:hover{background:var(--panel)}
+.game.sel{background:var(--panel2)}
+.game img{width:40px;height:60px;object-fit:cover;border-radius:7px;background:var(--panel2)}
+.game .n{font-size:14px;font-weight:600}
+.game .e{font-size:12px;color:var(--dim);margin-top:3px}
+.game .dot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:transparent}
+.game .dot.on{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.empty{color:var(--faint);font-size:13px;padding:14px 12px}
+
+main{position:relative;min-width:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#2b2b35 transparent}
+.hero{position:relative;height:268px;overflow:hidden}
+.hero .bg{position:absolute;inset:0;background-size:cover;background-position:center 30%;transform:scale(1.03)}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,14,18,.15) 0%,rgba(14,14,18,.55) 55%,var(--bg) 100%)}
+.hero .info{position:absolute;left:36px;right:36px;bottom:26px;z-index:1;display:flex;align-items:flex-end;gap:24px}
+.hero .logo{max-height:96px;max-width:360px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.6))}
+.hero h1{font-size:40px;font-weight:800;letter-spacing:-.8px;line-height:1.05;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+.hero .meta{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:12px;color:var(--dim);background:rgba(23,23,29,.8);border:1px solid var(--line);border-radius:999px;padding:4px 10px;backdrop-filter:blur(6px)}
+.play{margin-left:auto;display:flex;align-items:center;gap:10px;background:var(--accent);padding:14px 30px;border-radius:12px;font-weight:700;font-size:16px;letter-spacing:.3px;box-shadow:0 10px 30px rgba(232,80,58,.35);transition:transform .12s,background .15s,box-shadow .15s;flex:none}
+.play:hover{background:var(--accent2);transform:translateY(-1px);box-shadow:0 14px 36px rgba(232,80,58,.45)}
+.play:active{transform:translateY(1px)}
+.play.running{background:#22232b;box-shadow:none;border:1px solid var(--line)}
+.play.busy{opacity:.7;pointer-events:none}
+
+.body{padding:8px 36px 36px;display:grid;grid-template-columns:1fr 280px;gap:24px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.card h2{font-size:13px;letter-spacing:1.3px;text-transform:uppercase;color:var(--dim);font-weight:600;padding:18px 20px 6px;display:flex;align-items:center}
+.card h2 button{margin-left:auto;font-size:12px;letter-spacing:.4px;text-transform:none;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:5px 10px;transition:color .15s,border-color .15s}
+.card h2 button:hover{color:var(--text);border-color:#3a3a47}
+.cheat{display:flex;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid var(--line)}
+.cheat:first-of-type{border-top:0}
+.cheat .t{font-size:15px;font-weight:600}
+.cheat .h{font-size:12.5px;color:var(--dim);margin-top:3px}
+.cheat .ctl{margin-left:auto;display:flex;align-items:center;gap:12px}
+.sw{width:46px;height:26px;border-radius:999px;background:#2b2b35;position:relative;transition:background .18s;flex:none}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#d9d8e0;transition:transform .18s}
+.sw.on{background:var(--accent)}
+.sw.on::after{transform:translateX(20px);background:#fff}
+.cheat.wide{flex-wrap:wrap}
+.speed{display:flex;align-items:center;gap:14px;flex:1 1 100%;margin-left:0!important;margin-top:4px}
+.speed input[type=range]{flex:1;accent-color:var(--accent);height:4px}
+.num{display:flex;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:0 8px}
+.num input{width:52px;background:none;border:0;color:var(--text);font:inherit;font-size:14px;padding:7px 2px;text-align:right;outline:none;font-variant-numeric:tabular-nums}
+.num span{color:var(--dim);font-size:13px}
+.presets{display:flex;gap:6px;padding:0 20px 16px 20px;flex-wrap:wrap}
+.presets button{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:5px 10px;transition:all .15s}
+.presets button:hover,.presets button.on{color:var(--text);border-color:var(--accent)}
+.grp{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--faint);padding:16px 20px 2px;border-top:1px solid var(--line)}
+.card h2+.grp{border-top:0;padding-top:4px}
+.grp+.cheat{border-top:0}
+.cheat.wide .seg{margin-left:0;margin-top:4px}
+.seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button{font-size:12.5px;color:var(--dim);padding:6px 11px;border-radius:7px;transition:background .15s,color .15s;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--accent);color:#fff}
+.shells{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.shells i{width:9px;height:20px;border-radius:3px;display:block}
+.shells i.live{background:#e04a3a;box-shadow:inset 0 -5px 0 #c9a54a}
+.shells i.blank{background:#4f6fb8;box-shadow:inset 0 -5px 0 #c9a54a}
+
+.side{position:sticky;top:16px}
+.side .row{display:flex;justify-content:space-between;padding:12px 20px;border-top:1px solid var(--line);font-size:13.5px}
+.side .row:first-of-type{border-top:0}
+.side .row span:first-child{color:var(--dim)}
+.state{display:flex;align-items:center;gap:8px}
+.state em{font-style:normal}
+.state i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.state.ok i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.state.wait i{background:var(--warn)}
+.charges{display:flex;gap:4px}
+.charges b{width:10px;height:16px;border-radius:3px;background:var(--accent)}
+.hint{padding:14px 20px 18px;font-size:12.5px;color:var(--faint);line-height:1.5;border-top:1px solid var(--line)}
+kbd{font:inherit;font-size:11.5px;color:var(--dim);border:1px solid #3a3a47;border-bottom-width:2px;border-radius:5px;padding:1px 6px}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:#22222b;border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-size:13.5px;transition:all .25s;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media (max-width:980px){.body{grid-template-columns:1fr}.hero h1{font-size:32px}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><div class="mark">ed</div><b>Library</b><span><kbd>Insert</kbd> hide</span></div>
+  <div class="search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" placeholder="Search games" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="label">Games</div>
+  <div class="list" id="list"></div>
+</aside>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+<script>
+const host = window.chrome && window.chrome.webview;
+const send = m => host && host.postMessage(m);
+let games = [], sel = 0, st = {running:false}, busy = false;
+const state = {};
+const $ = id => document.getElementById(id);
+const cover = g => g.steamAppId ? `https://steam.ed/${g.steamAppId}/library_600x900.jpg` : "";
+const heroImg = g => g.steamAppId ? `https://steam.ed/${g.steamAppId}/library_hero.jpg` : "";
+const logoImg = g => g.steamAppId ? `https://steam.ed/${g.steamAppId}/logo.png` : "";
+
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("show"),2200)}
+
+const defOf = c => c.type==="toggle"?false:c.type==="choice"?(c.default??0):(c.default??1);
+function cheatsOf(g){
+  if(!state[g.id]){state[g.id]={};g.cheats.forEach(c=>state[g.id][c.key]=defOf(c))}
+  return state[g.id];
+}
+const featureCount = g => g.cheats.reduce((n,c)=>n+(c.type==="choice"?c.options.length-1:1),0);
+function push(g){const s=cheatsOf(g);g.cheats.forEach(c=>{if(!c.local)send({cmd:"set",key:c.key,value:c.type==="toggle"?(s[c.key]?1:0):Number(s[c.key])})})}
+function cheatRow(c,s){
+  if(c.type==="toggle") return `
+    <div class="cheat"><div><div class="t">${c.label}</div><div class="h">${c.hint}</div></div>
+      <div class="ctl"><button class="sw ${s[c.key]?"on":""}" data-k="${c.key}" aria-label="${c.label}"></button></div></div>`;
+  if(c.type==="choice") return `
+    <div class="cheat wide"><div><div class="t">${c.label}</div><div class="h">${c.hint}</div></div>
+      <div class="ctl seg">${c.options.map(([l,v])=>`<button data-k="${c.key}" data-v="${v}" class="${Number(s[c.key])===v?"on":""}">${l}</button>`).join("")}</div></div>`;
+  return `
+    <div class="cheat wide"><div><div class="t">${c.label}</div><div class="h">${c.hint}</div></div>
+      <div class="ctl speed">
+        <input type="range" min="${c.min}" max="${c.max}" step="${c.step||0.05}" value="${s[c.key]}" data-k="${c.key}">
+        <label class="num"><input id="sp_${c.key}" value="${fmt(s[c.key])}" inputmode="decimal"><span>${c.unit||"x"}</span></label>
+      </div></div>
+    <div class="presets">${(c.presets||[]).map(p=>`<button data-p="${p}" data-k="${c.key}" class="${Number(s[c.key])===p?"on":""}">${p}${c.unit||"x"}</button>`).join("")}</div>`;
+}
+function groups(g){const out=[];g.cheats.forEach(c=>{const n=c.group||"Cheats";let x=out.find(o=>o.n===n);if(!x)out.push(x={n,cs:[]});x.cs.push(c)});return out}
+
+function renderList(){
+  const q=$("q").value.trim().toLowerCase();
+  const items=games.map((g,i)=>({g,i})).filter(x=>x.g.name.toLowerCase().includes(q));
+  $("list").innerHTML=items.length?items.map(({g,i})=>`
+    <div class="game ${i===sel?"sel":""}" data-i="${i}">
+      <img src="${cover(g)}" onerror="this.style.visibility='hidden'">
+      <div><div class="n">${g.name}</div><div class="e">${featureCount(g)} cheats · ${g.engine}</div></div>
+      <div class="dot ${i===sel&&st.running?"on":""}"></div>
+    </div>`).join(""):`<div class="empty">No game matches "${q}"</div>`;
+  document.querySelectorAll(".game").forEach(el=>el.onclick=()=>{sel=+el.dataset.i;renderList();renderMain()});
+}
+
+function fmt(v){return (Math.round(v*100)/100).toString()}
+
+function renderMain(){
+  const g=games[sel]; if(!g){$("main").innerHTML="";return}
+  const s=cheatsOf(g);
+  $("main").innerHTML=`
+  <section class="hero">
+    <div class="bg" style="background-image:url('${heroImg(g)}')"></div>
+    <div class="info">
+      <div>
+        <img class="logo" src="${logoImg(g)}" onerror="this.replaceWith(Object.assign(document.createElement('h1'),{textContent:'${g.name.replace(/'/g,"\\'")}'}))">
+        <div class="meta"><span class="chip">${g.engine}</span><span class="chip">Offline single-player</span><span class="chip">${featureCount(g)} cheats</span></div>
+      </div>
+      <button class="play" id="play"></button>
+    </div>
+  </section>
+  <section class="body">
+    <div class="card">
+      <h2>Cheats <button id="reset">Reset all</button></h2>
+      ${groups(g).map(x=>`<div class="grp">${x.n}</div>${x.cs.map(c=>cheatRow(c,s)).join("")}`).join("")}
+    </div>
+    <div class="card side">
+      <h2>Session</h2>
+      <div class="row"><span>Game</span><span class="state" id="sGame"><i></i><em>Not running</em></span></div>
+      <div class="row"><span>Cheats</span><span class="state" id="sCheat"><i></i><em>Waiting</em></span></div>
+      <div class="row"><span>Your charges</span><span class="charges" id="sHp">–</span></div>
+      <div class="row"><span>Dealer</span><span class="charges" id="sEn">–</span></div>
+      <div class="row" id="xrayRow"><span>Shells left</span><span class="shells" id="sSeq">–</span></div>
+      <div class="hint">Press <b>Play</b> and the game opens with cheats attached. <kbd>Insert</kbd> shows or hides this window while you play.</div>
+    </div>
+  </section>`;
+  $("play").onclick=()=>{if(st.running){toast("Already running — cheats are live");return}busy=true;paintPlay();send({cmd:"play",exe:g.exe});push(g)};
+  $("reset").onclick=()=>{g.cheats.forEach(c=>s[c.key]=defOf(c));push(g);renderMain();toast("Cheats reset")};
+  document.querySelectorAll(".sw").forEach(b=>b.onclick=()=>{s[b.dataset.k]=!s[b.dataset.k];b.classList.toggle("on",s[b.dataset.k]);push(g);paintStatus();toast(`${g.cheats.find(c=>c.key===b.dataset.k).label} ${s[b.dataset.k]?"on":"off"}`)});
+  document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{s[b.dataset.k]=Number(b.dataset.v);
+    document.querySelectorAll(`.seg button[data-k="${b.dataset.k}"]`).forEach(o=>o.classList.toggle("on",o===b));push(g);toast(`Shell load: ${b.textContent}`)});
+  const setSpeed=(k,v,from)=>{const c=g.cheats.find(c=>c.key===k);v=Math.min(c.max,Math.max(c.min,v));if((c.step||0)>=1)v=Math.round(v);s[k]=v;
+    const r=document.querySelector(`input[type=range][data-k="${k}"]`);if(from!=="range")r.value=v;
+    if(from!=="num")$("sp_"+k).value=fmt(v);
+    document.querySelectorAll(`.presets button[data-k="${k}"]`).forEach(b=>b.classList.toggle("on",Number(b.dataset.p)===v));push(g)};
+  document.querySelectorAll("input[type=range]").forEach(r=>r.oninput=()=>setSpeed(r.dataset.k,parseFloat(r.value),"range"));
+  document.querySelectorAll(".num input").forEach(n=>{const k=n.id.slice(3);
+    n.onchange=()=>{const v=parseFloat(n.value.replace(",","."));if(isFinite(v)&&v>0)setSpeed(k,v);else n.value=fmt(s[k])};
+    n.onkeydown=e=>{if(e.key==="Enter")n.blur()}});
+  document.querySelectorAll(".presets button").forEach(b=>b.onclick=()=>setSpeed(b.dataset.k,Number(b.dataset.p)));
+  paintPlay();paintStatus();
+}
+
+function paintPlay(){const b=$("play");if(!b)return;
+  b.className="play"+(st.running?" running":"")+(busy?" busy":"");
+  b.innerHTML=busy?"Starting…":st.running?"● Running":`<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>Play`}
+
+function bars(n){n=Math.max(0,Math.min(10,n|0));return n?"<b></b>".repeat(n):"0"}
+function paintStatus(){
+  const g=$("sGame"),c=$("sCheat");if(!g)return;
+  g.className="state "+(st.running?"ok":"");g.querySelector("em").textContent=st.running?"Running":"Not running";
+  c.className="state "+(st.running?(st.found?"ok":"wait"):"");
+  c.querySelector("em").textContent=!st.running?"Waiting":st.found?"Active":"Attached · waiting for table";
+  $("sHp").innerHTML=st.running&&st.found?bars(st.hp):"–";$("sEn").innerHTML=st.running&&st.found?bars(st.dealer):"–";
+  const gm=games[sel], xr=gm&&gm.cheats.some(c=>c.key==="xray")&&cheatsOf(gm).xray;
+  $("xrayRow").style.display=xr?"":"none";
+  if(xr) $("sSeq").innerHTML=st.running&&st.found&&st.seq?[...st.seq].map(ch=>`<i class="${ch==="L"?"live":"blank"}" title="${ch==="L"?"Live":"Blank"}"></i>`).join(""):"–";
+}
+
+if(host) host.addEventListener("message",e=>{const m=e.data;
+  if(m.type==="status"){const was=st.running;st=m;if(st.running)busy=false;if(was!==st.running){paintPlay();renderList()}paintStatus()}
+  if(m.type==="library"){games=m.data.games||[];renderList();renderMain()}
+  if(m.type==="phase"){toast(m.text);if(/fail|Could not|not in/.test(m.text))busy=false;paintPlay()}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Insert"){e.preventDefault();send({cmd:"hide"})}});
+$("q").oninput=renderList;
+send({cmd:"library"});
+</script>
+</body>
+</html>

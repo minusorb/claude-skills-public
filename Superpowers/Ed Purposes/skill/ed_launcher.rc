@@ -1,0 +1,4 @@
+1 ICON "app\ed.ico"
+101 RCDATA "app\ed_cheat.dll"
+102 RCDATA "app\library.json"
+103 RCDATA "app\ui\index.html"

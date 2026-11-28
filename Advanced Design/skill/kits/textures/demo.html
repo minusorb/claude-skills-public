@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Textures</title>
+<style>
+  :root { --ink: #f6f1e8; --muted: #cfc6b8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #111; color: var(--ink); font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; padding: 10px; }
+  .tile { color: var(--ink); position: relative; height: 300px; border-radius: 14px; overflow: hidden; isolation: isolate; }
+  .tile .copy { position: absolute; z-index: 1; left: 20px; bottom: 18px; right: 20px; }
+  .tile h2 { margin: 0; font-size: 26px; line-height: 1.1; font-weight: 650; text-shadow: 0 1px 12px rgba(0,0,0,.35); }
+  .tile p { margin: 6px 0 0; color: var(--muted); font-size: 14px; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+  .tile.light { --ink: #1b1712; --muted: #4a4236; } .tile.light h2, .tile.light p { text-shadow: none; }
+  body.only { overflow: hidden; } body.only .grid { display: block; padding: 0; } body.only .tile { height: 100vh; border-radius: 0; }
+  body.only .tile .copy { left: 6vw; bottom: 8vh; } body.only .tile h2 { font-size: clamp(34px, 6vw, 84px); max-width: 14ch; }
+</style></head>
+<body>
+<div class="grid" id="grid"></div>
+<script src="textures.js"></script>
+<script>
+const COPY = {
+  thermal: ['36.2° at the crown', 'Heat maps for a sleep clinic'], particles: ['Spiral M51', '31 million light-years, live'],
+  fluted: ['Let every pound settle', 'Money app, frosted'], rug: ['Heriz, 1931', 'Hand-knotted, £1,840'],
+  ascii: ['Hush', 'A type foundry in plain text'], marble: ['Ember Bouquet', 'Hand-marbled endpapers'],
+  crt: ['Tonight 11 PM', 'Radio for the hours after midnight'], velvet: ['Five nights of short film', 'Velvet seats, real projectors'],
+  flowers: ['Pressed prints for hire', 'From £9 a month'], film: ['Watch the sunset on 35 mm', 'Sunday matinee'],
+  water: ['26° and still', 'Lido opening hours'], nest: ['99.989% uptime', 'Paper honeycomb, pressed by the million'],
+  iridescent: ['Soft Matter', 'Materials lab, open day'], fog: ['Open till midnight', 'Your bowl, ready in 12 minutes'],
+  metal: ['Liquid-cooled racks', 'Live in 48 hours'],
+};
+const LIGHT = new Set(['fluted', 'rug', 'marble', 'flowers', 'nest', 'iridescent']);
+const only = new URLSearchParams(location.search).get('only');
+if (only) document.body.classList.add('only');
+const grid = document.getElementById('grid');
+for (const name of only ? [only] : Textures.names) {
+  const d = document.createElement('section'); d.className = 'tile' + (LIGHT.has(name) && name !== 'rug' ? ' light' : '');
+  d.innerHTML = `<div class="copy"><h2>${COPY[name][0]}</h2><p>${name}: ${COPY[name][1]}</p></div>`;
+  grid.append(d);
+  Textures.mount(d, name, name === 'fog' && only ? { text: 'open till\nmidnight' } : {});
+}
+</script>
+</body></html>
