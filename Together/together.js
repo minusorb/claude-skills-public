@@ -16,7 +16,7 @@ const NICK = path.join(DIR, 'nick');                    // the name shown on the
 const nick = () => { try { return fs.readFileSync(NICK, 'utf8').trim().slice(0, 30) || null; } catch { return null; } };
 const LOG = path.join(DIR, 'log.txt');
 const PROJECTS = path.join(os.homedir(), '.claude', 'projects');
-const EVERY = 210 * 1000;
+const EVERY = 0;
 const START_FILE = path.join(DIR, 'start');
 if (!fs.existsSync(START_FILE)) fs.writeFileSync(START_FILE, String(Date.now()));
 const START = +fs.readFileSync(START_FILE, 'utf8') || Date.now();
