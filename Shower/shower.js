@@ -166,6 +166,7 @@ function scan(file) {
   const main = new Map();                              // response id -> { usage, at: row number of its first piece }
   const readings = [];                                 // plan readings the get_usage hook left in the transcript
   let row = 0, from = -1, started = NaN, first = NaN;
+  let effort = '';                                      // how hard the model thinks, as Claude Code notes it with each answer
   const prompts = [], older = new Set();                // when each message of the chat was sent; the chats it went on from
   eachLine(file, (line) => {
     row += 1;
@@ -196,6 +197,7 @@ function scan(file) {
     }
     const usage = r.type === 'assistant' && !r.isSidechain && r.message && r.message.usage;
     if (!usage) return;
+    if (typeof r.effort === 'string') effort = r.effort;
     const id = r.message.id || r.uuid, seen = main.get(id);
     main.set(id, { usage, model: r.message.model, at: seen ? seen.at : row, time: seen ? seen.time : Date.parse(r.timestamp) });
   });
@@ -236,7 +238,7 @@ function scan(file) {
     }
   }
   cache.save(true);
-  return { started, first, prompts, turn, between, total, readings, calls, whole: calls.concat(before) };
+  return { effort, started, first, prompts, turn, between, total, readings, calls, whole: calls.concat(before) };
 }
 
 // Plan limits. The desktop app gives a script no way to ask for them, but an "mcp_tool" hook can call the app's own
@@ -392,6 +394,8 @@ function learnRate(records, label) {
   return (model) => (rate[model] !== undefined ? rate[model] : pooled);
 }
 
+const LEAST = 0.01;
+const about = (n) => (n > 0 && n < LEAST ? `<${LEAST}%` : `≈${decimal(n)}`);
 const decimal = (n) => `${n.toLocaleString('en-US', { maximumFractionDigits: n >= 10 ? 0 : n >= 1 ? 1 : 2 })}%`;
 
 function planLines(chat, file, begun) {
@@ -444,9 +448,11 @@ function planLines(chat, file, begun) {
     return by;
   };
   const chatBy = costBy(0), answerBy = costBy(lastFrom);
-  const lines = end.windows.map((w) => {
+  // a limit of one model family is told only in a chat that used it
+  const used = (w) => !scopeOf(w.label) || chat.whole.some((c) => counts(w.label, c.model));
+  const lines = end.windows.filter(used).map((w) => {
     const label = /5.?h/i.test(w.label) ? '5-hour limit' : w.label;
-    if (isWeekly(w.label, end.plan)) return `${label}: ${exactWeek(w)}this answer ≈${decimal(share(w.label, chat.calls.filter((c) => c.time >= lastFrom)))} · this chat ≈${decimal(share(w.label, chat.whole))}`;
+    if (isWeekly(w.label, end.plan)) return `${label}: ${exactWeek(w)}this answer ${about(share(w.label, chat.calls.filter((c) => c.time >= lastFrom)))} · this chat ${about(share(w.label, chat.whole))}`;
     const rate = learnRate(records, w.label);
     if (rate) {
       const est = (by) => Object.entries(by).reduce((n, [m, c]) => n + (counts(w.label, m) ? rate(m) * c : 0), 0);
@@ -515,7 +521,7 @@ function onStop(input) {
   if (plan) line += `\n${plan}`;
   // Bottom line: the model that answered, then what each model in this chat has cost.
   const each = [...total.models].map(([name, m]) => `${name} ${money(m.cost, m.unpriced)}`).join(' · ');
-  line += `\nModel: ${turn.last || '?'}${total.models.size > 1 ? ` (${each})` : ''}`;
+  line += `\nModel: ${turn.last || '?'}${chat.effort ? ` ${chat.effort}` : ''}${total.models.size > 1 ? ` (${each})` : ''}`;
   if (chat.planName) line += `\nPlan: ${chat.planName}`;
   // A hook cannot edit the answer, so it asks Claude to end the chat with the line (one tiny extra reply).
   // With the "notice" flag file it shows as an app notice instead. A systemMessage is not saved in the chat file,
