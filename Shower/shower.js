@@ -81,11 +81,13 @@ const PRICES = {
   'mythos-5-1': [10, 50, 12.5, 20, 0.25],
   'fable-5': [10, 50, 12.5, 20, 1],
   'mythos-5': [10, 50, 12.5, 20, 1],
+  'opus-5-6': [4, 20, 5, 8, 0.2],
   'opus-5-5': [4, 20, 5, 8, 0.2],
   'opus-5': [5, 25, 6.25, 10, 0.5],
   'opus-4-8': [5, 25, 6.25, 10, 0.5],
   'opus-4-7': [5, 25, 6.25, 10, 0.5],
   'opus-4-6': [5, 25, 6.25, 10, 0.5],
+  'sonnet-5-6': [2, 10, 2.5, 4, 0.1],
   'sonnet-5-5': [2, 10, 2.5, 4, 0.1],
   'sonnet-5': [2, 10, 2.5, 4, 0.2],
   'sonnet-4-6': [3, 15, 3.75, 6, 0.3],
@@ -114,34 +116,65 @@ function dollars(model, usage) {
   return (speed * (input * p[0] + (usage.output_tokens || 0) * p[1] + five * p[2] + hour * p[3] + read * p[4])) / 1e6;
 }
 
+// What the weekly meter takes for an answer, in percent of an Ultra week. Measured on this account: the four weights below
+// explain 166 steps of the real meter, and weights fitted on two earlier limit periods foretold the third within 2 points.
+// The board (kimclaudesikiyor) uses the same table. Holiday use counts half until the end of PROMO.
+const METER = { input: 0.26, output: 1.3, write: 0.26, read: 0.0046 };
+const HEAVY = [[/^(Fable|Mythos) 5\.2/, 2.9], [/^(Fable|Mythos)/, 4.5], [/^Opus 5\.[56]/, 1], [/^Opus/, 1.25], [/^Sonnet 5/, 0.6], [/^Sonnet/, 1], [/^Haiku 5/, 0.05], [/^Haiku/, 0.45]];
+const PROMO = [Date.parse('2026-12-22T00:00:00Z'), Date.parse('2027-01-04T00:00:00Z')];
+const FABLE_CAP = 2;
+function weekly(model, usage, time) {
+  const heavy = (HEAVY.find(([name]) => name.test(modelName(model))) || [0, 0])[1], of = (v, w) => (v || 0) * w;
+  const weight = of(usage.input_tokens, METER.input) + of(usage.output_tokens, METER.output) + of(usage.cache_creation_input_tokens, METER.write) + of(usage.cache_read_input_tokens, METER.read);
+  return (heavy * weight * (time >= PROMO[0] && time < PROMO[1] ? 0.5 : 1)) / 1e6;
+}
+const isWeekly = (label, plan) => /^weekly/i.test(label) && /ultra/i.test(plan || '');
+const share = (label, calls) => calls.reduce((n, c) => n + (counts(label, c.model) ? c.week * (scopeOf(label) ? FABLE_CAP : 1) : 0), 0);
+
 const blank = () => ({ output: 0, fresh: 0, cached: 0, calls: 0, cost: 0, unpriced: false, models: new Map(), last: null });
-function add(sum, usage, model) {
-  sum.output += usage.output_tokens || 0;
-  sum.fresh += (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
-  sum.cached += usage.cache_read_input_tokens || 0;
+const amounts = (u) => [u.output_tokens || 0, (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), u.cache_read_input_tokens || 0];
+function tally(sum, name, cost, [output, fresh, cached]) {
+  sum.output += output;
+  sum.fresh += fresh;
+  sum.cached += cached;
   sum.calls += 1;
-  const tokens = (usage.output_tokens || 0) + (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-  if (!tokens) return;                                 // e.g. the "<synthetic>" rows Claude Code writes itself
-  const name = modelName(model), cost = dollars(model, usage), seen = sum.models.get(name) || { cost: 0, unpriced: false };
+  if (!output && !fresh && !cached) return;            // e.g. the "<synthetic>" rows Claude Code writes itself
+  const seen = sum.models.get(name) || { cost: 0, unpriced: false };
   if (cost === null) sum.unpriced = seen.unpriced = true;
   else sum.cost += cost, seen.cost += cost;
   sum.models.set(name, seen);
   sum.last = name;
 }
+const add = (sum, usage, model) => tally(sum, modelName(model), dollars(model, usage), amounts(usage));
 
 const money = (n, unpriced) => unpriced && !n ? '$?' : `~$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unpriced ? '+?' : ''}`;
 
 // One pass over the whole chat, subagents included.
 //   turn  - from the user's latest message to the end
-//   total - everything this chat has used so far
+//   total - everything this chat has used so far, also in the files it went on from: a rewind, a resume or a cleared
+//           chat starts a new file, whose "derived-from" rows name the older ones
 // Each API response is counted once (a response is written in several pieces with the same usage).
+const DERIVED = '{"type":"derived-from"';
+function olderFiles(file, ids) {
+  const here = path.dirname(file), root = path.dirname(here);
+  const at = (dir, id) => { const f = path.join(dir, `${id}.jsonl`); return fs.existsSync(f) ? f : null; };
+  return [...ids].flatMap((id) => at(here, id) || fs.readdirSync(root).map((d) => at(path.join(root, d), id)).find(Boolean) || []);
+}
+const agentFiles = (file) => under(path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents'));
+
 function scan(file) {
   const main = new Map();                              // response id -> { usage, at: row number of its first piece }
   const readings = [];                                 // plan readings the get_usage hook left in the transcript
   let row = 0, from = -1, started = NaN, first = NaN;
-  const prompts = [];                                   // when each message of the chat was sent
+  const prompts = [], older = new Set();                // when each message of the chat was sent; the chats it went on from
   eachLine(file, (line) => {
     row += 1;
+    if (line.startsWith(DERIVED)) {
+      try {
+        for (const s of JSON.parse(line).sessions) if (/^[0-9a-f-]{36}$/.test(s.id) && s.id !== path.basename(file, '.jsonl')) older.add(s.id);
+      } catch {}
+      return;
+    }
     const usageRow = line.includes('"usage"'), promptRow = line.includes('"promptId"'), planRow = line.includes('percentUsed');
     if (!usageRow && !promptRow && !planRow) return;
     let r;
@@ -170,40 +203,52 @@ function scan(file) {
   const turn = blank(), total = blank(), calls = [];      // calls: when each response came and what it cost, for the plan shares
   const note = (usage, model, time) => {
     const cost = dollars(model, usage);
-    if (cost) calls.push({ time, model: modelName(model), cost });
+    if (cost) calls.push({ time, model: modelName(model), cost, week: weekly(model, usage, time) });
   };
   for (const { usage, model, at, time } of main.values()) {
     add(total, usage, model);
     note(usage, model, time);
     if (at > from) add(turn, usage, model);
   }
-  // Subagents write their own transcripts next to the chat: <chat>/subagents/agent-*.jsonl
-  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
-  let agents = [];
-  try {
-    agents = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
-  } catch {}
-  for (const name of agents) {
-    const calls = new Map();
-    eachLine(path.join(dir, name), (line) => {
-      if (!line.includes('"usage"')) return;
-      try {
-        const r = JSON.parse(line), usage = r.type === 'assistant' && r.message && r.message.usage;
-        if (usage) calls.set(r.message.id || r.uuid, { usage, model: r.message.model, time: Date.parse(r.timestamp) });
-      } catch {}
-    });
-    for (const { usage, model, time } of calls.values()) {
-      add(total, usage, model);
-      note(usage, model, time);
-      if (time >= started) add(turn, usage, model);
+  // What agents used after the last answer had ended and before this message: no answer line ever showed it.
+  const rested = [...main.values()].reduce((end, { time }) => (time < started ? Math.max(end, time) : end), 0), between = blank();
+  // Subagents write their own transcripts next to the chat: <chat>/subagents/agent-*.jsonl, workflows one level deeper
+  // Their files can be gigabytes: only what was added since the last answer is read, the rest comes from the cache.
+  const cache = openCache(), once = new Set(main.keys());
+  for (const agent of agentFiles(file)) {
+    for (const [id, [time, name, cost, week, ...used]] of cache.get(agent, fs.statSync(agent), true).calls) {
+      once.add(id);
+      tally(total, name, cost, used);
+      if (cost) calls.push({ time, model: name, cost, week });
+      if (time >= started) tally(turn, name, cost, used);
+      else if (rested && time > rested) tally(between, name, cost, used);
     }
   }
-  return { started, first, prompts, turn, total, readings, calls };
+  const before = [];                                    // the same for the older files; an answer copied into this one counts once
+  for (const old of olderFiles(file, older)) {
+    for (const part of [old, ...agentFiles(old)]) {
+      for (const [id, [time, name, cost, week, ...used]] of cache.get(part, fs.statSync(part), part !== old).calls) {
+        if (once.has(id)) continue;
+        once.add(id);
+        tally(total, name, cost, used);
+        if (cost) before.push({ time, model: name, cost, week });
+      }
+    }
+  }
+  cache.save(true);
+  return { started, first, prompts, turn, between, total, readings, calls, whole: calls.concat(before) };
 }
 
 // Plan limits. The desktop app gives a script no way to ask for them, but an "mcp_tool" hook can call the app's own
 // get_usage tool, and Claude Code writes that answer into the transcript, where this script reads it back.
 // These are the account's numbers, so use from other chats and other devices is in them too.
+const under = (folder) => {
+  try {
+    return fs.readdirSync(folder, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(path.join(folder, e.name)) : e.name.endsWith('.jsonl') ? [path.join(folder, e.name)] : []));
+  } catch {
+    return [];
+  }
+};
 function planReading(r) {
   const a = r.type === 'attachment' && r.attachment;
   if (!a || a.type !== 'hook_success' || typeof a.stdout !== 'string' || !a.stdout.includes('percentUsed')) return null;
@@ -395,12 +440,13 @@ function planLines(chat, file, begun) {
   const lastFrom = chat.prompts.length ? chat.prompts[chat.prompts.length - 1] : 0;
   const costBy = (since) => {
     const by = {};
-    for (const c of chat.calls) if (c.time >= since) by[c.model] = (by[c.model] || 0) + c.cost;
+    for (const c of since ? chat.calls : chat.whole) if (c.time >= since) by[c.model] = (by[c.model] || 0) + c.cost;
     return by;
   };
   const chatBy = costBy(0), answerBy = costBy(lastFrom);
   const lines = end.windows.map((w) => {
     const label = /5.?h/i.test(w.label) ? '5-hour limit' : w.label;
+    if (isWeekly(w.label, end.plan)) return `${label}: ${exactWeek(w)}this answer ≈${decimal(share(w.label, chat.calls.filter((c) => c.time >= lastFrom)))} · this chat ≈${decimal(share(w.label, chat.whole))}`;
     const rate = learnRate(records, w.label);
     if (rate) {
       const est = (by) => Object.entries(by).reduce((n, [m, c]) => n + (counts(w.label, m) ? rate(m) * c : 0), 0);
@@ -417,6 +463,17 @@ function planLines(chat, file, begun) {
   return lines;
 }
 
+// The weekly meter with the board's decimals (everybody on the account counted), when the board's client is here and fresh.
+const BOARD_FRESH = 30 * 6e4;
+function boardWeek(w) {
+  if (!/all models/i.test(w.label)) return null;
+  try {
+    const b = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'together', 'week.json'), 'utf8'));
+    return Date.now() - b.t < BOARD_FRESH && Math.abs(Date.parse(b.resets) - Date.parse(w.resets)) < 36e5 && b.d >= w.percent ? b.d : null;
+  } catch { return null; }
+}
+const exactWeek = (w) => { const d = boardWeek(w); return d === null ? '' : `${d.toFixed(2)}% used · `; };
+
 // "1,2M cache" style: what was re-read from the prompt cache, kept apart because it is cheap but not free.
 function short(n) {
   if (n >= 1e6) return `${Math.round(n / 1e5) / 10}M`;
@@ -429,13 +486,18 @@ function onStop(input) {
   if (!isOn() || input.stop_hook_active || !input.transcript_path || !fs.existsSync(input.transcript_path)) return;
   const begun = Date.now();
   let chat = null;
-  try {
-    chat = scan(input.transcript_path);
-  } catch {}
+  for (let waited = 0; waited <= 5000; waited += 250) {  // a short answer may reach the file after this hook starts
+    try {
+      chat = scan(input.transcript_path);
+    } catch {}
+    if (chat && chat.turn.calls) break;
+    pause(250);
+  }
   if (!chat || !chat.turn.calls) return;
   const { turn, total } = chat;
   // One short line. Token = output + new input (incl. cache writes); the cache re-reads follow in brackets.
   let line = `This answer: ${span(Date.now() - chat.started)} · ${num(turn.output + turn.fresh)} tokens (+${short(turn.cached)} cache) · ${money(turn.cost, turn.unpriced)}`;
+  if (chat.between.calls) line += `\nAgents since the last answer: ${num(chat.between.output + chat.between.fresh)} tokens (+${short(chat.between.cached)} cache) · ${money(chat.between.cost, chat.between.unpriced)} · together ${money(turn.cost + chat.between.cost, turn.unpriced || chat.between.unpriced)}`;
   line += `\nThis chat: ${num(total.output + total.fresh)} tokens (+${short(total.cached)} cache) · ${money(total.cost, total.unpriced)}`;
   let plan = null;
   try {
@@ -460,6 +522,12 @@ function onStop(input) {
   // so it is gone after the app restarts; stopReason (continue: false) is saved in the stop_hook_summary row.
   // Both: stopReason is saved with the chat, systemMessage is the live notice the app draws even when the answer
   // ends with a next-step box (there the stopReason row was not shown).
+  // With open items in this chat's ledger the ledger decides whether the chat may stop: "continue: false" would overrule it.
+  let open = 0;
+  try {
+    open = require('../minuspowers/ledger.js').openCount(input.session_id);
+  } catch {}
+  if (open) return process.stdout.write(JSON.stringify({ systemMessage: line }));
   if (fs.existsSync(path.join(DIR, 'notice'))) return process.stdout.write(JSON.stringify({ continue: false, stopReason: line, systemMessage: line }));
   process.stdout.write(JSON.stringify({
     decision: 'block',
@@ -494,6 +562,142 @@ function onStatusLine(input) {                         // Claude Code hands the 
   process.stdout.write(parts.join(' · '));
 }
 
+// ---- Reading for "now" ----
+// It needs only the plan readings and the priced calls of each transcript. Two things keep that quick: rows are found
+// by searching the raw bytes, so only the few that matter are decoded and parsed; and what was found is kept in
+// data/now-cache.json, so a later run reads only what was appended since. Deleting that file is always safe.
+const NOW_CACHE = path.join(__dirname, 'data', 'now-cache.json');
+const EDGE = 256;                                       // bytes compared at both ends to see that a file only grew
+const USAGE = Buffer.from('"usage"'), PROMPT = Buffer.from('"promptId"'), PLAN = Buffer.from('percentUsed');
+
+// Calls take(line) for each row between two byte offsets that contains one of the needles (needles() may shrink on the
+// way). Returns the offset after the last complete row; an unfinished last row goes to last(line).
+function readRows(fd, from, size, needles, take, last) {
+  let buffer = Buffer.allocUnsafe(1024 * 1024), held = 0, at = from;
+  while (at < size) {
+    if (held === buffer.length) buffer = Buffer.concat([buffer], buffer.length * 2);     // a row longer than the buffer
+    const read = fs.readSync(fd, buffer, held, Math.min(buffer.length - held, size - at), at);
+    if (!read) break;
+    at += read;
+    const filled = held + read, newline = buffer.subarray(held, filled).lastIndexOf(10);
+    if (newline < 0) {
+      held = filled;
+      continue;
+    }
+    const end = held + newline + 1, rows = buffer.subarray(0, end), next = new Map();
+    for (let pos = 0; pos < end;) {
+      let hit = end;
+      for (const needle of needles()) {
+        let found = next.get(needle);
+        if (found === undefined || found < pos) {
+          found = rows.indexOf(needle, pos);
+          if (found < 0) found = end;
+          next.set(needle, found);
+        }
+        if (found < hit) hit = found;
+      }
+      if (hit === end) break;
+      const start = rows.lastIndexOf(10, hit) + 1, stop = rows.indexOf(10, hit);
+      take(rows.toString('utf8', start, stop));
+      pos = stop + 1;
+    }
+    buffer.copy(buffer, 0, end, filled);
+    held = filled - end;
+  }
+  if (held) last(buffer.toString('utf8', 0, held));
+  return at - held;
+}
+
+// One row of a transcript, by the same rules as scan(). found: { prompt, readings, calls: id -> [time, model, cost] }
+function takeRow(found, line, agent) {
+  let r;
+  try {
+    r = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!agent) {
+    const reading = line.includes('percentUsed') && planReading(r);
+    if (reading) {
+      found.readings.push(reading);
+      return;
+    }
+    if (!found.prompt && r.type === 'user' && !r.isMeta && r.promptId) {
+      const content = r.message && r.message.content;
+      found.prompt = typeof content === 'string' || (Array.isArray(content) && content.some((part) => part.type === 'text') && !content.some((part) => part.type === 'tool_result'));
+    }
+  }
+  const usage = r.type === 'assistant' && (agent || !r.isSidechain) && r.message && r.message.usage;
+  if (!usage) return;
+  const id = String(r.message.id || r.uuid), seen = !agent && found.calls.get(id);
+  const time = seen ? seen[0] : Date.parse(r.timestamp);
+  found.calls.set(id, [time, modelName(r.message.model), dollars(r.message.model, usage), weekly(r.message.model, usage, time), ...amounts(usage)]);
+}
+
+function openCache() {
+  const key = `1 ${JSON.stringify(PRICES)} ${JSON.stringify([METER, HEAVY.map(String), PROMO])} ${[modelKey, modelName, dollars, weekly, amounts, planReading, readRows, takeRow]}`;   // other prices or rules: start over
+  let files = {};
+  try {
+    const saved = JSON.parse(fs.readFileSync(NOW_CACHE, 'utf8'));
+    if (saved.key === key) files = saved.files;
+  } catch {}
+  const kept = {};
+  let changed = false;
+  return {
+    // { prompt, readings, calls: [[id, [time, model, cost]], ...] } of one transcript
+    get(file, stat, agent) {
+      const old = files[file];
+      if (old && old.size === stat.size && old.mtime === stat.mtimeMs) return kept[file] = old;
+      changed = true;
+      const fd = fs.openSync(file, 'r');
+      try {
+        const edge = (at) => {                          // the bytes just before an offset
+          const bytes = Buffer.alloc(EDGE), want = Math.min(EDGE, at);
+          return bytes.toString('base64', 0, fs.readSync(fd, bytes, 0, want, at - want));
+        };
+        const grew = old && old.end && stat.size > old.size && old.head === edge(Math.min(EDGE, old.end)) && old.tail === edge(old.end);
+        const found = grew ? { prompt: old.prompt, readings: old.readings, calls: new Map(old.calls) } : { prompt: false, readings: [], calls: new Map() };
+        const all = [USAGE, PLAN, PROMPT], later = [USAGE, PLAN], only = [USAGE];         // one prompt is enough to know it is a chat
+        let rest = null;
+        const end = readRows(fd, grew ? old.end : 0, stat.size, () => (agent ? only : found.prompt ? later : all), (line) => takeRow(found, line, agent), (line) => (rest = line));
+        const pack = () => ({ prompt: found.prompt, readings: found.readings.slice(), calls: [...found.calls] });
+        kept[file] = { size: stat.size, mtime: stat.mtimeMs, end, head: edge(Math.min(EDGE, end)), tail: edge(end), ...pack() };
+        if (rest === null) return kept[file];
+        // the last row has no line end yet: use it if it is whole, but do not keep it, it is read again next time
+        kept[file].size = end;
+        takeRow(found, rest, agent);
+        return pack();
+      } finally {
+        fs.closeSync(fd);
+      }
+    },
+    save(part) {                                        // part: only some files were looked at, the others stay as they are
+      if (!changed && (part || Object.keys(files).length === Object.keys(kept).length)) return;
+      const temp = `${NOW_CACHE}.${process.pid}`;
+      try {
+        fs.mkdirSync(path.dirname(NOW_CACHE), { recursive: true });
+        fs.writeFileSync(temp, JSON.stringify({ key, files: part ? { ...files, ...kept } : kept }));
+        fs.renameSync(temp, NOW_CACHE);                 // whole or not at all, also with two runs at once
+      } catch {
+        try {
+          fs.rmSync(temp, { force: true });
+        } catch {}
+      }
+    },
+  };
+}
+
+// The readings and priced calls of a chat, subagents included; null when it holds no message of the user.
+function scanNow(file, stat, cache) {
+  const main = cache.get(file, stat, false);
+  if (!main.prompt) return null;
+  const parts = [main], dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+  for (const agent of under(dir)) parts.push(cache.get(agent, fs.statSync(agent), true));
+  const calls = [];
+  for (const part of parts) for (const [id, [time, model, cost, week]] of part.calls) if (cost) calls.push({ id, time, model, cost, week });
+  return { readings: main.readings, calls };
+}
+
 // The plan meters to two decimals. The server only says whole percents, so: find the moment each meter last stepped
 // up (from any chat on this computer), assume it stood at the step's threshold then, and add what every local call
 // since then cost times the learned percent-per-dollar. Use on other devices since that step is not seen, so the
@@ -503,6 +707,7 @@ const WINDOW_MS = (label) => (/5.?h/i.test(label) ? 5 * 3600 * 1000 : 7 * 24 * 3
 function onNow(calibrate) {
   const root = path.join(os.homedir(), '.claude', 'projects');
   const since = Date.now() - 7 * 24 * 3600 * 1000 - 3600 * 1000;
+  const cache = openCache();
   let readings = [], calls = [];
   for (const dir of fs.readdirSync(root)) {
     let names = [];
@@ -511,22 +716,26 @@ function onNow(calibrate) {
     } catch {}
     for (const n of names) {
       const file = path.join(root, dir, n);
-      if (fs.statSync(file).mtimeMs < since) continue;
-      const s = scan(file);
+      const stat = fs.statSync(file);
+      if (stat.mtimeMs < since) continue;
+      const s = scanNow(file, stat, cache);
       if (!s) continue;
       readings = readings.concat(s.readings);
       calls = calls.concat(s.calls.filter((c) => c.time >= since));
     }
   }
+  cache.save();
   readings = readings.filter((r) => Number.isFinite(r.time)).sort((a, b) => a.time - b.time);   // one NaN time scrambles the order
-  calls = calls.filter((c) => Number.isFinite(c.time));
+  const once = new Map();                              // a forked chat holds copies of older answers: the fuller one counts
+  for (const c of calls) if (Number.isFinite(c.time) && !(once.has(c.id) && once.get(c.id).cost >= c.cost)) once.set(c.id, c);
+  calls = [...once.values()];
   const latest = readings.filter((r) => r.windows.length).pop();
   if (!latest) return console.log('No plan reading on this computer in the last week.');
   const records = readAnswers();
   const meters = latest.windows.map((w) => {
-    const rate = learnRate(records, w.label);
+    const known = isWeekly(w.label, latest.plan), rate = known || learnRate(records, w.label);
     if (!rate) return { w };
-    const spent = (from, to) => calls.reduce((n, c) => n + (c.time > from && c.time <= to && counts(w.label, c.model) ? rate(c.model) * c.cost : 0), 0);
+    const spent = (from, to) => { const mine = calls.filter((c) => c.time > from && c.time <= to); return known ? share(w.label, mine) : mine.reduce((n, c) => n + (counts(w.label, c.model) ? rate(c.model) * c.cost : 0), 0); };
     // this meter's readings and the moments it stepped up by one
     const mine = readings.map((r) => ({ time: r.time, x: r.windows.find((v) => v.label === w.label) })).filter((r) => r.x);
     const steps = [];
@@ -541,8 +750,7 @@ function onNow(calibrate) {
   });
   // one server rounds every meter the same way, so the samples are pooled
   const firsts = meters.flatMap((m) => m.firsts || []).sort((a, b) => a - b);
-  const median = firsts.length ? firsts[Math.floor(firsts.length / 2)] : 0.5;
-  const shift = [0, 0.5, 1].reduce((best, t) => (Math.abs(t - median) < Math.abs(best - median) ? t : best), 1);
+  const shift = 1;                                     // the reading is floored: 99 is anything from 99.00 to 99.99
   const lines = [];
   if (calibrate) lines.push(`calibration (first step after a reset, in percent): ${firsts.map((v) => v.toFixed(2)).join(', ') || 'none yet, assuming rounding'} -> a reading of p starts at p-${(1 - shift).toFixed(1)}`);
   for (const { w, spent, mine, steps } of meters) {
@@ -556,9 +764,10 @@ function onNow(calibrate) {
     else { est = w.percent - 1 + shift + spent(mine.filter((r) => sameWindow(r.x, w))[0].time, Date.now()); sure = false; }
     const top = w.percent + shift - 0.01;              // the server still says p, so the true value is below the next step
     est = Math.min(Math.max(est, w.percent - 1 + shift), top);
-    const resetIn = w.resets ? span(Date.parse(w.resets) - Date.now()) : '?';
+    const resetIn = w.resets ? span(Date.parse(w.resets) - Date.now()) : '?', board = boardWeek(w);
+    if (board !== null) { lines.push(`${name}: ≈${board.toFixed(2)}%  (server: ${w.percent}%, resets in ${resetIn})`); continue; }
     // readings lag and the rate is learned from them, so the decimal is good to about half a percent, no better
-    lines.push(`${name}: ${sure ? '≈' : '≥'}${est.toFixed(1)}% ±0.5  (server: ${w.percent}%, resets in ${resetIn})`);
+    lines.push(`${name}: ${sure ? '≈' : '≥'}${est.toFixed(process.env.USAGE_DIGITS === '2' ? 2 : 1)}% ±0.5  (server: ${w.percent}%, resets in ${resetIn})`);
   }
   console.log(lines.join('\n'));
   console.log(`From local transcripts and ${records.length} measured answers; use on other devices since the last step is not counted.`);
