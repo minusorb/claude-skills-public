@@ -396,7 +396,7 @@ function learnRate(records, label) {
 
 const LEAST = 0.01;
 const about = (n) => (n > 0 && n < LEAST ? `<${LEAST}%` : `≈${decimal(n)}`);
-const decimal = (n) => `${n.toLocaleString('en-US', { maximumFractionDigits: n >= 10 ? 0 : n >= 1 ? 1 : 2 })}%`;
+const decimal = (n) => `${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
 function planLines(chat, file, begun) {
   let end = chat.readings.filter((x) => x.time >= begun - 3000).pop();
