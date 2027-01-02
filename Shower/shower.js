@@ -475,7 +475,7 @@ function boardWeek(w) {
   if (!/all models/i.test(w.label)) return null;
   try {
     const b = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'together', 'week.json'), 'utf8'));
-    return Date.now() - b.t < BOARD_FRESH && Math.abs(Date.parse(b.resets) - Date.parse(w.resets)) < 36e5 && b.d >= w.percent ? b.d : null;
+    return Date.now() - b.t < BOARD_FRESH && Math.abs(Date.parse(b.resets) - Date.parse(w.resets)) < 36e5 && Math.abs(b.d - w.percent) < 1 ? b.d : null;
   } catch { return null; }
 }
 const exactWeek = (w) => { const d = boardWeek(w); return d === null ? '' : `${d.toFixed(2)}% used · `; };
@@ -707,8 +707,7 @@ function scanNow(file, stat, cache) {
 // The plan meters to two decimals. The server only says whole percents, so: find the moment each meter last stepped
 // up (from any chat on this computer), assume it stood at the step's threshold then, and add what every local call
 // since then cost times the learned percent-per-dollar. Use on other devices since that step is not seen, so the
-// figure is a floor. The threshold (where a reading of p starts: p-1, p-0.5 or p) is measured from the first step
-// after each window reset: rate x dollars from the reset to the step.
+// figure is a floor. A reading of p starts at p-0.5 (measured: 1 came at half a percent, 99 lasted one and a half).
 const WINDOW_MS = (label) => (/5.?h/i.test(label) ? 5 * 3600 * 1000 : 7 * 24 * 3600 * 1000);
 function onNow(calibrate) {
   const root = path.join(os.homedir(), '.claude', 'projects');
@@ -756,7 +755,7 @@ function onNow(calibrate) {
   });
   // one server rounds every meter the same way, so the samples are pooled
   const firsts = meters.flatMap((m) => m.firsts || []).sort((a, b) => a - b);
-  const shift = 1;                                     // the reading is floored: 99 is anything from 99.00 to 99.99
+  const shift = .5;                                    // rounded to the nearest: 1 is anything from 0.50 to 1.49
   const lines = [];
   if (calibrate) lines.push(`calibration (first step after a reset, in percent): ${firsts.map((v) => v.toFixed(2)).join(', ') || 'none yet, assuming rounding'} -> a reading of p starts at p-${(1 - shift).toFixed(1)}`);
   for (const { w, spent, mine, steps } of meters) {
@@ -768,8 +767,8 @@ function onNow(calibrate) {
     if (last) est = w.percent - 1 + shift + spent(last.time, Date.now());
     else if (w.percent === 0 && start) est = spent(start, Date.now());
     else { est = w.percent - 1 + shift + spent(mine.filter((r) => sameWindow(r.x, w))[0].time, Date.now()); sure = false; }
-    const top = w.percent + shift - 0.01;              // the server still says p, so the true value is below the next step
-    est = Math.min(Math.max(est, w.percent - 1 + shift), top);
+    const top = w.percent >= 99 ? 99.99 : w.percent + shift - 0.01;   // the server still says p, so the true value is below the next step
+    est = Math.min(Math.max(est, w.percent - 1 + shift, 0), top);
     const resetIn = w.resets ? span(Date.parse(w.resets) - Date.now()) : '?', board = boardWeek(w);
     if (board !== null) { lines.push(`${name}: ≈${board.toFixed(2)}%  (server: ${w.percent}%, resets in ${resetIn})`); continue; }
     // readings lag and the rate is learned from them, so the decimal is good to about half a percent, no better
